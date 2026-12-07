@@ -2,15 +2,22 @@
 import { redirect } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
 import { rateGuard, TOO_MANY } from '@/lib/rate-limit';
+import { errState, formValues, type ActionState } from '@/lib/action-state';
 
-export async function login(formData: FormData) {
-  if (!(await rateGuard('login', 10, 600)).ok) redirect(`/login?error=${encodeURIComponent(TOO_MANY)}`);
+export async function login(prev: ActionState, formData: FormData): Promise<ActionState> {
+  const values = formValues(formData);
+  if (!(await rateGuard('login', 10, 600)).ok) return errState(prev, TOO_MANY, undefined, values);
   const supabase = await createClient();
   const { error } = await supabase.auth.signInWithPassword({
-    email: String(formData.get('email') ?? ''),
-    password: String(formData.get('password') ?? ''),
+    email: values.email ?? '',
+    password: values.password ?? '',
   });
-  if (error) redirect('/login?error=Email+atau+password+salah.');
+  if (error) {
+    return errState(prev, 'Email atau password salah.', {
+      email: 'Periksa alamat email Anda.',
+      password: 'Periksa password Anda.',
+    }, values);
+  }
   redirect('/dashboard');
 }
 

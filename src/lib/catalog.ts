@@ -50,9 +50,11 @@ export async function listStorefrontProducts(tx: Tx, storeId: string, o: Catalog
     conds.push(eq(products.categoryId, cat.id));
   }
   const where = and(...conds);
-  const [{ n }] = await tx.select({ n: count() }).from(products).where(where);
-  const rows = await tx.select(cardColumns).from(products).where(where)
-    .orderBy(desc(products.featured), desc(products.createdAt)).limit(limit).offset((page - 1) * limit);
+  const [[{ n }], rows] = await Promise.all([
+    tx.select({ n: count() }).from(products).where(where),
+    tx.select(cardColumns).from(products).where(where)
+      .orderBy(desc(products.featured), desc(products.createdAt)).limit(limit).offset((page - 1) * limit),
+  ]);
   return { items: await withCovers(tx, rows), total: n, pages: Math.max(1, Math.ceil(n / limit)), page };
 }
 

@@ -5,6 +5,9 @@ import { asUser } from '@/db';
 import { categories, products } from '@/db/schema';
 import { getMyStore } from '@/lib/session';
 import { Alert } from '@/components/Alert';
+import { NewCategoryForm, RenameCategoryForm } from '@/components/CategoryForms';
+import { SubmitButton } from '@/components/SubmitButton';
+import { LinkPending } from '@/components/LinkPending';
 import { createCategory, deleteCategory, renameCategory } from './actions';
 
 export const metadata: Metadata = { title: 'Kategori' };
@@ -12,10 +15,10 @@ export const metadata: Metadata = { title: 'Kategori' };
 const okText: Record<string, string> = { dibuat: 'Kategori dibuat.', disimpan: 'Nama kategori diubah.', dihapus: 'Kategori dihapus. Produknya tetap ada tanpa kategori.' };
 
 export default async function KategoriPage({ params, searchParams }: {
-  params: Promise<{ slug: string }>; searchParams: Promise<{ ok?: string; error?: string }>;
+  params: Promise<{ slug: string }>; searchParams: Promise<{ ok?: string }>;
 }) {
   const { slug } = await params;
-  const { ok, error } = await searchParams;
+  const { ok } = await searchParams;
   const { user, store } = await getMyStore(slug);
   const rows = await asUser(user.id, (tx) =>
     tx.select({ id: categories.id, name: categories.name, n: count(products.id) }).from(categories)
@@ -24,18 +27,11 @@ export default async function KategoriPage({ params, searchParams }: {
 
   return (
     <main className="container">
-      <Link href={`/dashboard/${slug}/produk`} className="muted small">&larr; Produk</Link>
+      <Link href={`/dashboard/${slug}/produk`} className="muted small">&larr; Produk<LinkPending /></Link>
       <h1>Kategori</h1>
       {ok && okText[ok] && <Alert kind="info">{okText[ok]}</Alert>}
-      {error && <Alert kind="error">{error}</Alert>}
 
-      <form action={createCategory.bind(null, slug)} className="card stack">
-        <div className="field">
-          <label htmlFor="name">Kategori baru</label>
-          <input id="name" name="name" placeholder="Biji kopi" required maxLength={60} />
-        </div>
-        <button type="submit" className="btn btn-block">Tambah kategori</button>
-      </form>
+      <NewCategoryForm action={createCategory.bind(null, slug)} />
 
       {rows.length === 0 ? (
         <section className="card empty"><h2>Belum ada kategori</h2><p className="muted">Kategori membantu pembeli menyaring produk di katalog.</p></section>
@@ -43,14 +39,8 @@ export default async function KategoriPage({ params, searchParams }: {
         <section className="stack" aria-label="Daftar kategori">
           {rows.map((c) => (
             <div key={c.id} className="card stack">
-              <form action={renameCategory.bind(null, slug, c.id)} className="row" style={{ alignItems: 'flex-end' }}>
-                <div className="field grow">
-                  <label htmlFor={`n-${c.id}`}>{c.n} produk</label>
-                  <input id={`n-${c.id}`} name="name" defaultValue={c.name} required maxLength={60} />
-                </div>
-                <button type="submit" className="btn btn-secondary btn-sm">Simpan</button>
-              </form>
-              <form action={deleteCategory.bind(null, slug, c.id)}><button type="submit" className="btn btn-ghost btn-sm">Hapus kategori</button></form>
+              <RenameCategoryForm id={c.id} count={c.n} name={c.name} action={renameCategory.bind(null, slug, c.id)} />
+              <form action={deleteCategory.bind(null, slug, c.id)}><SubmitButton className="btn btn-ghost btn-sm" pendingText="Menghapus...">Hapus kategori</SubmitButton></form>
             </div>
           ))}
         </section>

@@ -12,6 +12,7 @@ import { signedProofUrl } from '@/lib/storage';
 import { addressLine, methodLabel } from '@/lib/order-display';
 import { Alert } from '@/components/Alert';
 import { OrderTimeline } from '@/components/OrderTimeline';
+import { SubmitButton } from '@/components/SubmitButton';
 import { acceptPayment, cancelOrder, markCompleted, markShipped, rejectPayment, startProcessing, updateShippingFee } from '../actions';
 
 export const metadata: Metadata = { title: 'Detail pesanan' };
@@ -34,11 +35,11 @@ export default async function OrderDetail({ params, searchParams }: {
     await tx.execute(sql`select app_expire_stale_orders(${store.id}::uuid)`);
     const [order] = await tx.select().from(orders).where(forStore(orders.storeId, store.id, eq(orders.id, id))).limit(1);
     if (!order) return null;
-    return {
-      order,
-      items: await tx.select().from(orderItems).where(eq(orderItems.orderId, id)),
-      proofs: await tx.select().from(paymentProofs).where(eq(paymentProofs.orderId, id)).orderBy(asc(paymentProofs.createdAt)),
-    };
+    const [items, proofs] = await Promise.all([
+      tx.select().from(orderItems).where(eq(orderItems.orderId, id)),
+      tx.select().from(paymentProofs).where(eq(paymentProofs.orderId, id)).orderBy(asc(paymentProofs.createdAt)),
+    ]);
+    return { order, items, proofs };
   });
   if (!data) notFound();
   const { order, items, proofs } = data;
@@ -69,20 +70,23 @@ export default async function OrderDetail({ params, searchParams }: {
         <section className="card stack" aria-labelledby="verif">
           <h2 id="verif">Verifikasi pembayaran</h2>
           <p className="muted">Cocokkan nominal <strong>{formatRupiah(order.total)}</strong> (kode unik {order.uniqueCode}) dengan <strong>mutasi rekening Anda</strong>, bukan hanya tangkapan layar.</p>
-          <form action={acceptPayment.bind(null, slug, id)}><button type="submit" className="btn btn-block">Terima pembayaran</button></form>
-          <form action={rejectPayment.bind(null, slug, id)} className="stack">
-            <div className="field"><label htmlFor="reason">Alasan penolakan</label><input id="reason" name="reason" required minLength={3} maxLength={300} placeholder="Mutasi tidak ditemukan" /></div>
-            <button type="submit" className="btn btn-secondary btn-block">Tolak pembayaran</button>
-          </form>
+          <form action={acceptPayment.bind(null, slug, id)}><SubmitButton className="btn btn-block" pendingText="Memverifikasi...">Terima pembayaran</SubmitButton></form>
+          <details className="card danger-zone">
+            <summary>Tolak pembayaran</summary>
+            <form action={rejectPayment.bind(null, slug, id)} className="stack">
+              <div className="field"><label htmlFor="reason">Alasan penolakan</label><input id="reason" name="reason" required minLength={3} maxLength={300} placeholder="Mutasi tidak ditemukan" /></div>
+              <SubmitButton className="btn btn-secondary btn-block" pendingText="Menolak...">Tolak pembayaran</SubmitButton>
+            </form>
+          </details>
         </section>
       )}
 
       {(order.status === 'paid' || order.status === 'processing' || order.status === 'shipped') && (
         <section className="card stack">
           <h2>Langkah berikutnya</h2>
-          {order.status === 'paid' && <form action={startProcessing.bind(null, slug, id)}><button type="submit" className="btn btn-block">Mulai proses pesanan</button></form>}
-          {order.status === 'processing' && <form action={markShipped.bind(null, slug, id)}><button type="submit" className="btn btn-block">Tandai sudah dikirim</button></form>}
-          {order.status === 'shipped' && <form action={markCompleted.bind(null, slug, id)}><button type="submit" className="btn btn-block">Tandai selesai</button></form>}
+          {order.status === 'paid' && <form action={startProcessing.bind(null, slug, id)}><SubmitButton className="btn btn-block" pendingText="Menyimpan...">Mulai proses pesanan</SubmitButton></form>}
+          {order.status === 'processing' && <form action={markShipped.bind(null, slug, id)}><SubmitButton className="btn btn-block" pendingText="Menyimpan...">Tandai sudah dikirim</SubmitButton></form>}
+          {order.status === 'shipped' && <form action={markCompleted.bind(null, slug, id)}><SubmitButton className="btn btn-block" pendingText="Menyimpan...">Tandai selesai</SubmitButton></form>}
         </section>
       )}
 
@@ -131,12 +135,16 @@ export default async function OrderDetail({ params, searchParams }: {
           <h2>Ubah ongkir</h2>
           <p className="muted small">Hanya bisa selama pesanan belum dibayar. Total pembeli ikut berubah, dan kode unik {order.uniqueCode} tetap dipakai.</p>
           <div className="field"><label htmlFor="fee">Ongkir baru (Rp)</label><input id="fee" name="fee" inputMode="numeric" defaultValue={order.shippingFee} required /></div>
-          <button type="submit" className="btn btn-secondary btn-block">Simpan ongkir</button>
+          <SubmitButton className="btn btn-secondary btn-block" pendingText="Menyimpan...">Simpan ongkir</SubmitButton>
         </form>
       )}
 
       {(order.status === 'pending_payment' || order.status === 'awaiting_verification') && (
-        <form action={cancelOrder.bind(null, slug, id)}><button type="submit" className="btn btn-ghost btn-block">Batalkan pesanan (stok dikembalikan)</button></form>
+        <details className="card danger-zone">
+          <summary>Batalkan pesanan</summary>
+          <p className="muted">Pembatalan mengembalikan stok. Tindakan ini tidak dapat dibatalkan.</p>
+          <form action={cancelOrder.bind(null, slug, id)}><SubmitButton className="btn btn-ghost btn-block" pendingText="Membatalkan...">Batalkan pesanan (stok dikembalikan)</SubmitButton></form>
+        </details>
       )}
     </main>
   );

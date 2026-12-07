@@ -9,22 +9,26 @@ import { getStorefront } from '@/lib/tenant';
 import { formatRupiah } from '@/lib/format';
 import { Alert } from '@/components/Alert';
 import { ProductImage } from '@/components/ProductImage';
+import { SlideCounter } from '@/components/SlideCounter';
+import { SubmitButton } from '@/components/SubmitButton';
 import { addToCart } from '../../keranjang/actions';
 
-type Props = { params: Promise<{ slug: string; productSlug: string }>; searchParams?: Promise<{ error?: string }> };
+type Props = { params: Promise<{ slug: string; productSlug: string }>; searchParams?: Promise<{ error?: string; added?: string }> };
 
 const load = cache(async (storeId: string, productSlug: string) =>
   asAnon(async (tx) => {
     const [product] = await tx.select().from(products)
       .where(and(eq(products.storeId, storeId), eq(products.slug, productSlug), eq(products.status, 'active'))).limit(1);
     if (!product) return null;
-    const imgs = await tx.select({ id: productImages.id, path: productImages.path }).from(productImages)
-      .where(and(eq(productImages.storeId, storeId), eq(productImages.productId, product.id)))
-      .orderBy(asc(productImages.position), asc(productImages.createdAt));
-    const [cat] = product.categoryId
-      ? await tx.select({ name: categories.name, slug: categories.slug }).from(categories).where(eq(categories.id, product.categoryId)).limit(1)
-      : [];
-    return { product, imgs, cat };
+    const [imgs, catRows] = await Promise.all([
+      tx.select({ id: productImages.id, path: productImages.path }).from(productImages)
+        .where(and(eq(productImages.storeId, storeId), eq(productImages.productId, product.id)))
+        .orderBy(asc(productImages.position), asc(productImages.createdAt)),
+      product.categoryId
+        ? tx.select({ name: categories.name, slug: categories.slug }).from(categories).where(eq(categories.id, product.categoryId)).limit(1)
+        : Promise.resolve([]),
+    ]);
+    return { product, imgs, cat: catRows[0] };
   }));
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
@@ -36,7 +40,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 export default async function ProductDetail({ params, searchParams }: Props) {
   const { slug, productSlug } = await params;
-  const error = (await searchParams)?.error;
+  const { error, added } = (await searchParams) ?? {};
   const store = await getStorefront(slug);
   const data = await load(store.id, productSlug);
   if (!data) notFound();
@@ -55,11 +59,13 @@ export default async function ProductDetail({ params, searchParams }: Props) {
       </nav>
 
       <div className="detail">
-        <div className="gallery" aria-label="Foto produk">
-          {imgs.length === 0
-            ? <ProductImage path={null} alt={product.name} className="gallery-img" />
-            : imgs.map((i, n) => <ProductImage key={i.id} path={i.path} alt={`${product.name} foto ${n + 1}`} className="gallery-img" />)}
-        </div>
+        <SlideCounter label="Foto produk">
+          <div className="gallery" aria-label="Foto produk">
+            {imgs.length === 0
+              ? <ProductImage path={null} alt={product.name} className="gallery-img" />
+              : imgs.map((i, n) => <ProductImage key={i.id} path={i.path} alt={`${product.name} foto ${n + 1}`} className="gallery-img" />)}
+          </div>
+        </SlideCounter>
 
         <div className="stack">
           <h1>{product.name}</h1>
@@ -72,11 +78,20 @@ export default async function ProductDetail({ params, searchParams }: Props) {
           {product.weightGram && <p className="muted small">Berat {product.weightGram} g</p>}
           {waHref && <a href={waHref} target="_blank" rel="noopener noreferrer" className="btn btn-secondary btn-block">Tanya produk ini via WhatsApp</a>}
           {error && <Alert kind="error">{error}</Alert>}
+          {added && (
+            <div className="stack" style={{ gap: 8 }}>
+              <Alert kind="info">Masuk keranjang.</Alert>
+              <div className="row">
+                <Link href={`/s/${slug}/keranjang`} className="btn btn-secondary btn-sm">Lihat keranjang</Link>
+                <Link href={`/s/${slug}/katalog`} className="btn btn-secondary btn-sm">Lanjut belanja</Link>
+              </div>
+            </div>
+          )}
           {product.stock > 0 ? (
             <form action={addToCart.bind(null, slug, product.id)} className="qty-form">
               <label htmlFor="qty" className="sr-only">Jumlah</label>
               <input id="qty" name="qty" type="number" min={1} max={Math.min(99, product.stock)} defaultValue={1} inputMode="numeric" />
-              <button type="submit" className="btn grow">Tambah ke keranjang</button>
+              <SubmitButton className="grow" pendingText="Menambah...">Tambah ke keranjang</SubmitButton>
             </form>
           ) : (
             <span className="btn btn-block disabled-btn" aria-disabled="true">Stok habis</span>

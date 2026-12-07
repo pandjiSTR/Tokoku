@@ -1,6 +1,8 @@
 import '@fontsource-variable/plus-jakarta-sans';
 import './globals.css';
 import type { Metadata, Viewport } from 'next';
+import { Suspense } from 'react';
+import { NavProgress } from '@/components/NavProgress';
 
 export const metadata: Metadata = {
   title: { default: 'Tokoku', template: '%s | Tokoku' },
@@ -12,7 +14,10 @@ export const viewport: Viewport = { width: 'device-width', initialScale: 1, them
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="id">
-      <body>{children}</body>
+      <body>
+        <Suspense fallback={null}><NavProgress /></Suspense>
+        {children}
+      </body>
     </html>
   );
 }

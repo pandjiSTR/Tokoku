@@ -11,6 +11,7 @@ import { parseProductForm, isUuid } from '@/lib/product-form';
 import { compressImage, ImageError, MAX_IMAGES_PER_PRODUCT, MAX_UPLOAD_BYTES } from '@/lib/image';
 import { removeImages, uploadImage } from '@/lib/storage';
 import { rateGuard, TOO_MANY } from '@/lib/rate-limit';
+import { errState, formValues, type ActionState } from '@/lib/action-state';
 
 const enc = encodeURIComponent;
 
@@ -24,10 +25,11 @@ async function uniqueSlug(tx: Tx, storeId: string, name: string) {
   return `${base}-${randomBytes(3).toString('hex')}`;
 }
 
-export async function createProduct(slug: string, formData: FormData) {
+export async function createProduct(slug: string, prev: ActionState, formData: FormData): Promise<ActionState> {
+  const values = formValues(formData);
   const { user, store } = await getMyStore(slug);
   const parsed = parseProductForm(formData);
-  if (!parsed.ok) redirect(`/dashboard/${slug}/produk/baru?error=${enc(parsed.error)}`);
+  if (!parsed.ok) return errState(prev, parsed.error, parsed.field ? { [parsed.field]: parsed.error } : undefined, values);
 
   let id: string | null = null;
   try {
@@ -41,16 +43,16 @@ export async function createProduct(slug: string, formData: FormData) {
   } catch {
     id = null;
   }
-  if (!id) redirect(`/dashboard/${slug}/produk/baru?error=${enc('Produk gagal disimpan. Periksa kategori dan isian Anda.')}`);
+  if (!id) return errState(prev, 'Produk gagal disimpan. Periksa kategori dan isian Anda.', undefined, values);
   redirect(`/dashboard/${slug}/produk/${id}?ok=dibuat`);
 }
 
-export async function updateProduct(slug: string, productId: string, formData: FormData) {
+export async function updateProduct(slug: string, productId: string, prev: ActionState, formData: FormData): Promise<ActionState> {
+  const values = formValues(formData);
   const { user, store } = await getMyStore(slug);
   if (!isUuid(productId)) notFound();
-  const back = `/dashboard/${slug}/produk/${productId}`;
   const parsed = parseProductForm(formData);
-  if (!parsed.ok) redirect(`${back}?error=${enc(parsed.error)}`);
+  if (!parsed.ok) return errState(prev, parsed.error, parsed.field ? { [parsed.field]: parsed.error } : undefined, values);
 
   let ok = false;
   try {
@@ -64,8 +66,29 @@ export async function updateProduct(slug: string, productId: string, formData: F
   } catch {
     ok = false;
   }
-  if (!ok) redirect(`${back}?error=${enc('Perubahan gagal disimpan.')}`);
-  redirect(`${back}?ok=disimpan`);
+  if (!ok) return errState(prev, 'Perubahan gagal disimpan.', undefined, values);
+  redirect(`/dashboard/${slug}/produk/${productId}?ok=disimpan`);
+}
+
+export async function setProductStatus(slug: string, productId: string, status: 'active' | 'draft' | 'archived') {
+  const { user, store } = await getMyStore(slug);
+  if (!isUuid(productId)) notFound();
+  const back = `/dashboard/${slug}/produk/${productId}`;
+
+  let ok = false;
+  try {
+    ok = await asUser(user.id, async (tx) => {
+      const rows = await tx.update(products).set({ status, updatedAt: new Date() })
+        .where(forStore(products.storeId, store.id, eq(products.id, productId))).returning({ id: products.id });
+      if (rows.length === 0) return false;
+      await tx.insert(auditLogs).values({ storeId: store.id, userId: user.id, action: 'product.status', meta: { id: productId, status } });
+      return true;
+    });
+  } catch {
+    ok = false;
+  }
+  if (!ok) redirect(`${back}?error=${enc('Status produk gagal diperbarui.')}`);
+  redirect(`${back}?ok=status`);
 }
 
 export async function deleteProduct(slug: string, productId: string) {

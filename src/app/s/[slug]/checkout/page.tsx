@@ -6,17 +6,15 @@ import { paymentMethods, pickupSettings, regions, shippingLocalOptions } from '@
 import { rowsOf } from '@/lib/pg';
 import { getStorefront } from '@/lib/tenant';
 import { loadCart } from '@/lib/cart-lines';
-import { Alert } from '@/components/Alert';
 import { CheckoutForm } from '@/components/CheckoutForm';
 import { placeOrder } from './actions';
 
 export const metadata: Metadata = { title: 'Checkout' };
 
-export default async function CheckoutPage({ params, searchParams }: {
-  params: Promise<{ slug: string }>; searchParams: Promise<{ error?: string }>;
+export default async function CheckoutPage({ params }: {
+  params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  const { error } = await searchParams;
   const store = await getStorefront(slug);
   const cart = await loadCart(store.id, slug);
   if (!cart.valid) redirect(`/s/${slug}/keranjang`);
@@ -36,7 +34,6 @@ export default async function CheckoutPage({ params, searchParams }: {
   return (
     <main className="container">
       <h1>Checkout</h1>
-      {error && <Alert kind="error">{error}</Alert>}
       {methods.length === 0 ? (
         <div className="card empty">
           <h2>Pembayaran belum tersedia</h2>

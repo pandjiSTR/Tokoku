@@ -5,7 +5,8 @@ import { asUser } from '@/db';
 import { stores, storeMembers } from '@/db/schema';
 import { getUser } from '@/lib/session';
 import { Brand } from '@/components/Brand';
-import { Alert } from '@/components/Alert';
+import { CreateStoreForm } from '@/components/CreateStoreForm';
+import { SubmitButton } from '@/components/SubmitButton';
 import { logout } from '../login/actions';
 import { createStore } from './actions';
 
@@ -13,8 +14,7 @@ export const metadata: Metadata = { title: 'Dashboard' };
 
 const roleLabel = { owner: 'Pemilik', staff: 'Staf' } as const;
 
-export default async function Dashboard({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
-  const { error } = await searchParams;
+export default async function Dashboard() {
   const user = await getUser();
 
   const myStores = await asUser(user.id, (tx) =>
@@ -31,13 +31,12 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
           <Brand href="/dashboard" />
           <span className="spacer" />
           <span className="muted small ellipsis">{user.email}</span>
-          <form action={logout}><button type="submit" className="btn btn-ghost btn-sm">Keluar</button></form>
+          <form action={logout}><SubmitButton className="btn btn-ghost btn-sm" pendingText="Keluar...">Keluar</SubmitButton></form>
         </div>
       </header>
 
       <main className="container">
         <h1>Dashboard</h1>
-        {error && <Alert kind="error">{error}</Alert>}
 
         {myStores.length === 0 ? (
           <section className="card empty" aria-label="Belum ada toko">
@@ -68,18 +67,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
 
         <section className="card stack" aria-labelledby="buat-toko">
           <h2 id="buat-toko">{myStores.length === 0 ? 'Buat toko pertama' : 'Buat toko baru'}</h2>
-          <form action={createStore} className="stack">
-            <div className="field">
-              <label htmlFor="name">Nama toko</label>
-              <input id="name" name="name" autoComplete="off" required />
-            </div>
-            <div className="field">
-              <label htmlFor="slug">Alamat toko (slug)</label>
-              <input id="slug" name="slug" placeholder="kopi-senja" pattern="[a-z0-9][a-z0-9\-]{1,28}[a-z0-9]" autoCapitalize="none" autoComplete="off" required />
-              <p className="hint">3-30 karakter: huruf kecil, angka, dan tanda hubung.</p>
-            </div>
-            <button type="submit" className="btn btn-block">Buat toko</button>
-          </form>
+          <CreateStoreForm action={createStore} />
         </section>
       </main>
     </div>

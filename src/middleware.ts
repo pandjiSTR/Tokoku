@@ -4,12 +4,19 @@ import { NextResponse, type NextRequest } from 'next/server';
 type CookieToSet = { name: string; value: string; options: CookieOptions };
 
 export async function middleware(req: NextRequest) {
+  const { pathname } = req.nextUrl;
   // Pratinjau tema: ?pv= diteruskan ke server sebagai header internal. Header kiriman klien selalu dibuang
   // agar tidak bisa dipalsukan; layout tetap memeriksa bahwa pemintanya anggota toko.
   const headers = new Headers(req.headers);
   headers.delete('x-theme-preview');
   const pv = req.nextUrl.searchParams.get('pv');
-  if (pv && pv.length <= 1500 && req.nextUrl.pathname.startsWith('/s/')) headers.set('x-theme-preview', pv);
+  const hasPreview = Boolean(pv && pv.length <= 1500 && pathname.startsWith('/s/'));
+  if (hasPreview) headers.set('x-theme-preview', pv!);
+
+  // Hanya route dashboard dan pratinjau tema yang butuh cek sesi Auth; storefront publik bebas overhead Auth.
+  if (!pathname.startsWith('/dashboard') && !hasPreview) {
+    return NextResponse.next({ request: { headers } });
+  }
 
   let res = NextResponse.next({ request: { headers } });
   const supabase = createServerClient(
@@ -26,8 +33,8 @@ export async function middleware(req: NextRequest) {
       },
     },
   );
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user && req.nextUrl.pathname.startsWith('/dashboard')) {
+  const { data } = await supabase.auth.getClaims();
+  if (!data?.claims?.sub && pathname.startsWith('/dashboard')) {
     const url = req.nextUrl.clone();
     url.pathname = '/login';
     url.search = '';

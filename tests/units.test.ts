@@ -158,7 +158,7 @@ describe('pesan notifikasi', () => {
 });
 
 import { effectiveDistanceKm, haversineKm, isValidCoord, resolveLocalFee } from '@/lib/geo';
-import { contrastRatio, DEFAULT_THEME, decodePreview, encodePreview, mix, parseThemeConfig, readableOn, themeVars } from '@/lib/theme';
+import { contrastRatio, DEFAULT_THEME, decodePreview, encodePreview, mix, parseThemeConfig, readableOn, themeVars, MIN_TEXT_CONTRAST } from '@/lib/theme';
 
 describe('geo: Haversine dan tarif berjenjang', () => {
   it('jarak Monas - Gedung Sate sekitar 119 km, simetris, dan nol untuk titik sama', () => {
@@ -211,9 +211,18 @@ describe('tema toko', () => {
     expect(contrastRatio(DEFAULT_THEME.brand, readableOn(DEFAULT_THEME.brand))).toBeGreaterThan(4.5);
     expect(mix('#000000', '#ffffff', 0.5)).toBe('#808080');
   });
+  it('warna abu menengah jatuh ke hitam murni agar teks tetap minimal 4,5:1', () => {
+    for (const c of ['#777777', '#7d7d7d', '#8a8a8a', '#949494', '#a0a0a0']) {
+      const ink = readableOn(c);
+      expect(contrastRatio(c, ink)).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
+    }
+    expect(readableOn('#7d7d7d')).toBe('#000000');
+  });
   it('variabel CSS lengkap dan pratinjau dapat dienkode-dekode', () => {
     const v = themeVars(DEFAULT_THEME);
-    for (const k of ['--brand', '--brand-hover', '--brand-soft', '--brand-contrast', '--brand-ink', '--accent', '--accent-ink', '--font']) expect(v[k]).toBeTruthy();
+    for (const k of ['--brand', '--brand-hover', '--brand-soft', '--brand-contrast', '--brand-ink', '--accent', '--accent-ink', '--focus', '--wa', '--wa-contrast', '--font']) expect(v[k]).toBeTruthy();
+    expect(contrastRatio(v['--focus'], '#FBF8F3')).toBeGreaterThanOrEqual(3);
+    expect(contrastRatio(v['--wa'], v['--wa-contrast'])).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
     expect(decodePreview(encodePreview(DEFAULT_THEME))).toEqual(DEFAULT_THEME);
     expect(decodePreview('bukan-base64-json')).toBeNull();
     expect(decodePreview('a'.repeat(2000))).toBeNull();
@@ -270,6 +279,11 @@ describe('validasi kontras warna', () => {
       expect(contrastRatio(ensureInk(c), '#ffffff')).toBeGreaterThanOrEqual(4.5);
     }
     expect(ensureInk('#1f5c46')).toBe('#1f5c46');
+  });
+  it('teks di atas aksen (badge/tombol aksen) selalu terbaca', () => {
+    for (const accent of ['#f6d58e', '#206048', '#7a1f2b', '#777777', '#ffffff', '#000000']) {
+      expect(contrastRatio(readableOn(accent), accent)).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
+    }
   });
   it('tema dibaca dari konfigurasi dan jatuh ke bawaan jika asing', () => {
     expect(THEMES).toContain('bold');

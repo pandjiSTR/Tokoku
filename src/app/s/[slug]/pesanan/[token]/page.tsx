@@ -1,17 +1,19 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { headers } from 'next/headers';
 import { notFound } from 'next/navigation';
 import { asc, eq, sql } from 'drizzle-orm';
 import { asBuyer } from '@/db';
 import { orderItems, orders, paymentProofs } from '@/db/schema';
 import { getStorefront } from '@/lib/tenant';
 import { hashToken, TOKEN_RE } from '@/lib/orders';
-import { formatDateTime, formatRupiah } from '@/lib/format';
+import { formatDateTime, formatRupiah, toWibInput } from '@/lib/format';
 import { imageUrl } from '@/lib/image-url';
 import { addressLine, methodLabel } from '@/lib/order-display';
 import { Alert } from '@/components/Alert';
 import { CopyButton } from '@/components/CopyButton';
 import { OrderTimeline } from '@/components/OrderTimeline';
+import { SubmitButton } from '@/components/SubmitButton';
 import { submitProof } from './actions';
 
 // Tautan berisi token rahasia: jangan bocor lewat header Referer.
@@ -27,6 +29,10 @@ export default async function OrderPage({ params, searchParams }: {
   if (!TOKEN_RE.test(token)) notFound();
   const store = await getStorefront(slug);
   const hash = hashToken(token);
+  const h = await headers();
+  const proto = h.get('x-forwarded-proto') ?? 'http';
+  const host = h.get('x-forwarded-host') ?? h.get('host') ?? 'localhost';
+  const fullUrl = `${proto}://${host}/s/${slug}/pesanan/${token}`;
 
   const data = await asBuyer(hash, async (tx) => {
     await tx.execute(sql`select app_expire_stale_orders(${store.id}::uuid)`);
@@ -51,11 +57,14 @@ export default async function OrderPage({ params, searchParams }: {
       <div className="stack" style={{ gap: 4 }}>
         <span className="muted">Pesanan</span>
         <h1>{order.orderNumber}</h1>
+        <CopyButton value={fullUrl} label="Salin tautan pesanan" />
       </div>
       {ok === 'bukti' && <Alert kind="info">Bukti pembayaran terkirim. Pemilik toko akan memeriksanya.</Alert>}
       {error && <Alert kind="error">{error}</Alert>}
 
-      {order.status === 'expired' && <Alert kind="error">Pesanan kedaluwarsa karena belum dibayar sampai batas waktu. Stok sudah dikembalikan. Silakan buat pesanan baru.</Alert>}
+      {order.status === 'expired' && (
+        <Alert kind="error">Pesanan kedaluwarsa karena belum dibayar sampai batas waktu. Stok sudah dikembalikan. Silakan <Link href={`/s/${slug}/katalog`}>buat pesanan baru</Link>.</Alert>
+      )}
       {order.status === 'cancelled' && <Alert kind="error">Pesanan ini dibatalkan.</Alert>}
       {order.status === 'rejected' && <Alert kind="error">Pembayaran belum dapat diverifikasi. Alasan: {order.rejectedReason}</Alert>}
       {!negative && <section className="card"><OrderTimeline status={order.status} /></section>}
@@ -81,6 +90,7 @@ export default async function OrderPage({ params, searchParams }: {
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={imageUrl(pay.qrisPath)} alt="Kode QRIS toko" className="qris" />
                 <span className="muted small">Scan dengan aplikasi bank atau e-wallet, lalu masukkan nominal di atas.</span>
+                <a href={imageUrl(pay.qrisPath)} download="qris-toko.webp" className="btn btn-secondary btn-block">Unduh QRIS</a>
               </div>
             )
           )}
@@ -94,13 +104,13 @@ export default async function OrderPage({ params, searchParams }: {
           <form action={submitProof.bind(null, slug, token)} className="stack">
             <div className="field"><label htmlFor="senderName">Nama pengirim</label><input id="senderName" name="senderName" required maxLength={80} /></div>
             <div className="field"><label htmlFor="bankName">Bank asal</label><input id="bankName" name="bankName" required maxLength={60} placeholder="BCA, BRI, GoPay, ..." /></div>
-            <div className="field"><label htmlFor="transferredAt">Waktu transfer (WIB)</label><input id="transferredAt" name="transferredAt" type="datetime-local" required /></div>
+            <div className="field"><label htmlFor="transferredAt">Waktu transfer (WIB)</label><input id="transferredAt" name="transferredAt" type="datetime-local" required defaultValue={toWibInput(new Date())} /></div>
             <div className="field">
               <label htmlFor="proof">Foto bukti</label>
               <input id="proof" name="proof" type="file" accept="image/jpeg,image/png,image/webp" required />
-              <p className="hint">JPG, PNG, atau WebP, maksimal 5 MB.</p>
+              <p className="hint">JPG, PNG, atau WebP, maks. 5 MB. Pastikan nominal, tanggal, dan nama pengirim terbaca jelas.</p>
             </div>
-            <button type="submit" className="btn btn-block">Kirim bukti pembayaran</button>
+            <SubmitButton className="btn btn-block" pendingText="Mengirim...">Kirim bukti pembayaran</SubmitButton>
           </form>
           {confirmWa && <a href={confirmWa} target="_blank" rel="noopener noreferrer" className="btn btn-secondary btn-block">Konfirmasi via WhatsApp</a>}
         </section>

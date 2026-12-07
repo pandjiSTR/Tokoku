@@ -1,13 +1,17 @@
 import type { Metadata } from 'next';
 import type { CSSProperties } from 'react';
+import { Suspense } from 'react';
 import Link from 'next/link';
 import { cookies } from 'next/headers';
 import { cartCookieName, cartCount, parseCart } from '@/lib/cart';
-import { getPublicSocials, getStorefront } from '@/lib/tenant';
+import { getStorefront, getStorefrontBundle } from '@/lib/tenant';
 import { SOCIAL_LABEL } from '@/lib/validation';
 import { imageUrl } from '@/lib/image-url';
 import { getStoreTheme } from '@/lib/storefront-theme';
 import { themeVars } from '@/lib/theme';
+import { StoreSearch } from '@/components/StoreSearch';
+import { StoreWaFab } from '@/components/StoreWaFab';
+import { PreviewCartLink } from '@/components/PreviewCartLink';
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const store = await getStorefront((await params).slug);
@@ -16,10 +20,12 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
 
 export default async function StorefrontLayout({ children, params }: { children: React.ReactNode; params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const store = await getStorefront(slug);
-  const socials = await getPublicSocials(store.id);
-  const { theme, preview } = await getStoreTheme(store.id);
-  const count = cartCount(parseCart((await cookies()).get(cartCookieName(slug))?.value));
+  const { store, socials, themeConfig } = await getStorefrontBundle(slug);
+  const [{ theme, preview }, cookieStore] = await Promise.all([
+    getStoreTheme(store.id, themeConfig),
+    cookies(),
+  ]);
+  const count = cartCount(parseCart(cookieStore.get(cartCookieName(slug))?.value));
   const waHref = store.whatsapp
     ? `https://wa.me/${store.whatsapp}?text=${encodeURIComponent(store.waGreeting || `Halo ${store.name}`)}`
     : null;
@@ -38,17 +44,9 @@ export default async function StorefrontLayout({ children, params }: { children:
           </Link>
           <span className="spacer" />
           <span className="badge badge-demo">DEMO</span>
-          <Link href={`/s/${slug}/keranjang`} className="btn btn-secondary btn-sm" aria-label={`Keranjang, ${count} item`}>
-            Keranjang{count > 0 && <span className="badge" style={{ marginLeft: 6 }}>{count}</span>}
-          </Link>
+          <Suspense fallback={null}><PreviewCartLink slug={slug} count={count} /></Suspense>
         </div>
-        <div className="topbar-inner">
-          <form action={`/s/${slug}/katalog`} method="get" role="search" className="search-form">
-            <label htmlFor="q" className="sr-only">Cari produk</label>
-            <input id="q" name="q" type="search" placeholder="Cari produk" autoComplete="off" />
-            <button type="submit" className="btn btn-sm">Cari</button>
-          </form>
-        </div>
+        <Suspense fallback={null}><StoreSearch slug={slug} /></Suspense>
       </header>
 
       {children}
@@ -71,7 +69,7 @@ export default async function StorefrontLayout({ children, params }: { children:
         </div>
       </footer>
 
-      {waHref && <a href={waHref} target="_blank" rel="noopener noreferrer" className="wa-fab" aria-label="Chat WhatsApp toko">Chat WhatsApp</a>}
+      <StoreWaFab href={waHref} />
     </div>
   );
 }

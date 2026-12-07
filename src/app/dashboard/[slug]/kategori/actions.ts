@@ -7,14 +7,13 @@ import { getMyStore } from '@/lib/session';
 import { forStore } from '@/lib/tenant';
 import { toSlug } from '@/lib/slug';
 import { isUuid } from '@/lib/product-form';
+import { errState, formValues, type ActionState } from '@/lib/action-state';
 
-const enc = encodeURIComponent;
-
-export async function createCategory(slug: string, formData: FormData) {
+export async function createCategory(slug: string, prev: ActionState, formData: FormData): Promise<ActionState> {
+  const values = formValues(formData);
   const { user, store } = await getMyStore(slug);
-  const back = `/dashboard/${slug}/kategori`;
-  const name = String(formData.get('name') ?? '').trim();
-  if (name.length < 2 || name.length > 60) redirect(`${back}?error=${enc('Nama kategori 2-60 karakter.')}`);
+  const name = String(values.name ?? '').trim();
+  if (name.length < 2 || name.length > 60) return errState(prev, 'Nama kategori 2-60 karakter.', { name: 'Nama kategori 2-60 karakter.' }, values);
   const base = toSlug(name, 40) || 'kategori';
 
   let ok = false;
@@ -33,20 +32,20 @@ export async function createCategory(slug: string, formData: FormData) {
   } catch {
     ok = false;
   }
-  if (!ok) redirect(`${back}?error=${enc('Kategori gagal disimpan.')}`);
-  redirect(`${back}?ok=dibuat`);
+  if (!ok) return errState(prev, 'Kategori gagal disimpan.', undefined, values);
+  redirect(`/dashboard/${slug}/kategori?ok=dibuat`);
 }
 
-export async function renameCategory(slug: string, id: string, formData: FormData) {
+export async function renameCategory(slug: string, id: string, prev: ActionState, formData: FormData): Promise<ActionState> {
+  const values = formValues(formData);
   const { user, store } = await getMyStore(slug);
   if (!isUuid(id)) notFound();
-  const back = `/dashboard/${slug}/kategori`;
-  const name = String(formData.get('name') ?? '').trim();
-  if (name.length < 2 || name.length > 60) redirect(`${back}?error=${enc('Nama kategori 2-60 karakter.')}`);
+  const name = String(values.name ?? '').trim();
+  if (name.length < 2 || name.length > 60) return errState(prev, 'Nama kategori 2-60 karakter.', { name: 'Nama kategori 2-60 karakter.' }, values);
   const rows = await asUser(user.id, (tx) =>
     tx.update(categories).set({ name }).where(forStore(categories.storeId, store.id, eq(categories.id, id))).returning({ id: categories.id }));
   if (rows.length === 0) notFound();
-  redirect(`${back}?ok=disimpan`);
+  redirect(`/dashboard/${slug}/kategori?ok=disimpan`);
 }
 
 export async function deleteCategory(slug: string, id: string) {

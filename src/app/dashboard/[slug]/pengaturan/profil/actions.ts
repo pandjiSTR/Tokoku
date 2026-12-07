@@ -1,9 +1,10 @@
 'use server';
-import { redirect } from 'next/navigation';
+import { revalidatePath } from 'next/cache';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { asUser } from '@/db';
 import { auditLogs, regions, stores } from '@/db/schema';
+import { errState, okState, type ActionState } from '@/lib/action-state';
 import { getMyStore } from '@/lib/session';
 
 const schema = z.object({
@@ -14,11 +15,10 @@ const schema = z.object({
   cityCode: z.string().regex(/^\d{2}\.\d{2}$/).or(z.literal('')).default(''),
 });
 
-export async function updateProfile(slug: string, formData: FormData) {
+export async function updateProfile(slug: string, prev: ActionState, formData: FormData): Promise<ActionState> {
   const { user, store } = await getMyStore(slug);
-  const back = `/dashboard/${slug}/pengaturan/profil`;
   const parsed = schema.safeParse(Object.fromEntries(formData));
-  if (!parsed.success) redirect(`${back}?error=Periksa+kembali+isian+Anda.`);
+  if (!parsed.success) return errState(prev, 'Periksa kembali isian Anda.');
   const v = parsed.data;
 
   const result = await asUser(user.id, async (tx) => {
@@ -39,7 +39,9 @@ export async function updateProfile(slug: string, formData: FormData) {
     return 'ok' as const;
   });
 
-  if (result === 'wilayah') redirect(`${back}?error=Kota+tidak+sesuai+provinsi.`);
-  if (result === 'izin') redirect(`${back}?error=Hanya+pemilik+toko+yang+dapat+mengubah+profil.`);
-  redirect(`${back}?ok=1`);
+  if (result === 'wilayah') return errState(prev, 'Kota tidak sesuai provinsi.');
+  if (result === 'izin') return errState(prev, 'Hanya pemilik toko yang dapat mengubah profil.');
+  revalidatePath(`/dashboard/${slug}/pengaturan/profil`);
+  revalidatePath(`/s/${slug}`, 'layout');
+  return okState(prev, 'Perubahan tersimpan.');
 }

@@ -10,6 +10,7 @@ import { normalizeWhatsapp } from '@/lib/validation';
 import { buyerOrderCreated, ownerNewOrder } from '@/lib/messages';
 import { appUrl, notify } from '@/lib/notify';
 import { rateGuard, TOO_MANY } from '@/lib/rate-limit';
+import { errState, formValues, zodFields, type ActionState } from '@/lib/action-state';
 
 const schema = z.object({
   name: z.string().trim().min(2).max(80),
@@ -25,19 +26,33 @@ const schema = z.object({
   lng: z.coerce.number().optional(),
 });
 
-export async function placeOrder(slug: string, formData: FormData) {
-  const store = await getStorefront(slug);
-  const back = (msg: string) => `/s/${slug}/checkout?error=${encodeURIComponent(msg)}`;
-  // Per klien, dan batas global per toko (tetap melindungi jika header IP tidak dipercaya)
-  if (!(await rateGuard('checkout', 10, 600)).ok || !(await rateGuard('checkout-store', 60, 600, store.id)).ok) redirect(back(TOO_MANY));
+const FIELD_LABEL: Record<string, string> = {
+  name: 'Nama wajib 2-80 karakter.',
+  whatsapp: 'Nomor WhatsApp tidak valid. Contoh: 081234567890.',
+  email: 'Format email tidak valid.',
+  paymentMethodId: 'Pilih metode pembayaran.',
+  shippingMethod: 'Pilih metode pengiriman.',
+  provinceCode: 'Pilih provinsi.',
+  cityCode: 'Pilih kota/kabupaten.',
+  districtCode: 'Pilih kecamatan.',
+  address: 'Alamat minimal 8 karakter.',
+};
 
-  const parsed = schema.safeParse(Object.fromEntries(formData));
-  if (!parsed.success) redirect(back('Periksa kembali isian Anda. Semua kolom bertanda wajib diisi.'));
+export async function placeOrder(slug: string, prev: ActionState, formData: FormData): Promise<ActionState> {
+  const values = formValues(formData);
+  const store = await getStorefront(slug);
+  // Per klien, dan batas global per toko (tetap melindungi jika header IP tidak dipercaya)
+  if (!(await rateGuard('checkout', 10, 600)).ok || !(await rateGuard('checkout-store', 60, 600, store.id)).ok) return errState(prev, TOO_MANY, undefined, values);
+
+  const parsed = schema.safeParse(values);
+  if (!parsed.success) return errState(prev, 'Periksa kembali isian Anda. Semua kolom bertanda wajib diisi.', zodFields(parsed.error.issues, FIELD_LABEL), values);
   const v = parsed.data;
   const whatsapp = normalizeWhatsapp(v.whatsapp);
-  if (!whatsapp) redirect(back('Nomor WhatsApp tidak valid. Contoh: 081234567890.'));
-  if (v.shippingMethod === 'courier' && (!v.provinceCode || !v.cityCode || !v.districtCode || v.address.length < 8)) redirect(back('Lengkapi alamat pengiriman.'));
-  if (v.email && !z.string().email().safeParse(v.email).success) redirect(back('Format email tidak valid.'));
+  if (!whatsapp) return errState(prev, 'Nomor WhatsApp tidak valid.', { whatsapp: FIELD_LABEL.whatsapp }, values);
+  if (v.shippingMethod === 'courier' && (!v.provinceCode || !v.cityCode || !v.districtCode || v.address.length < 8)) {
+    return errState(prev, 'Lengkapi alamat pengiriman.', { address: FIELD_LABEL.address }, values);
+  }
+  if (v.email && !z.string().email().safeParse(v.email).success) return errState(prev, 'Format email tidak valid.', { email: FIELD_LABEL.email }, values);
 
   const jar = await cookies();
   const items = parseCart(jar.get(cartCookieName(slug))?.value).map((i) => ({ productId: i.p, qty: i.q }));
@@ -56,7 +71,7 @@ export async function placeOrder(slug: string, formData: FormData) {
     failure = e instanceof OrderError ? e.message : 'Pesanan gagal dibuat. Coba lagi.';
     if (!(e instanceof OrderError)) console.error('placeOrder', e);
   }
-  if (failure || !result) redirect(back(failure ?? 'Pesanan gagal dibuat.'));
+  if (failure || !result) return errState(prev, failure ?? 'Pesanan gagal dibuat. Coba lagi.', undefined, values);
 
   jar.set(cartCookieName(slug), '', { path: `/s/${slug}`, maxAge: 0 });
 

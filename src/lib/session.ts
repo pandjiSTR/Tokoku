@@ -7,9 +7,14 @@ import { createClient } from '@/lib/supabase/server';
 
 export const getUser = cache(async () => {
   const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) redirect('/login');
-  return user;
+  const { data } = await supabase.auth.getClaims();
+  const claims = data?.claims;
+  if (!claims?.sub) redirect('/login');
+  return {
+    id: claims.sub,
+    email: claims.email,
+    user_metadata: claims.user_metadata,
+  };
 });
 
 export async function findMyStore(tx: Tx, userId: string, slug: string) {

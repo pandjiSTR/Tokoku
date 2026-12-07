@@ -1,11 +1,12 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { and, asc, count, eq, gte, inArray, sql } from 'drizzle-orm';
+import { and, asc, eq, sql } from 'drizzle-orm';
 import { asUser } from '@/db';
 import { orders } from '@/db/schema';
 import { loadSetupProgress } from '@/lib/setup-progress';
 import { getMyStore } from '@/lib/session';
 import { formatRupiah, startOfTodayWib } from '@/lib/format';
+import { LinkPending } from '@/components/LinkPending';
 
 export const metadata: Metadata = { title: 'Ringkasan' };
 
@@ -17,15 +18,22 @@ export default async function Ringkasan({ params }: { params: Promise<{ slug: st
   const d = await asUser(user.id, async (tx) => {
     await tx.execute(sql`select app_expire_stale_orders(${store.id}::uuid)`);
     const sid = store.id;
-    const n = async (q: Promise<{ n: number }[]>) => (await q)[0].n;
-    return {
-      steps: await loadSetupProgress(tx, store, slug),
-      newToday: await n(tx.select({ n: count() }).from(orders).where(and(eq(orders.storeId, sid), gte(orders.createdAt, today)))),
-      toVerify: await n(tx.select({ n: count() }).from(orders).where(and(eq(orders.storeId, sid), eq(orders.status, 'awaiting_verification')))),
-      salesToday: (await tx.select({ s: sql<number>`coalesce(sum(${orders.total} - ${orders.uniqueCode}), 0)::int` }).from(orders)
-        .where(and(eq(orders.storeId, sid), inArray(orders.status, ['paid', 'processing', 'shipped', 'completed']), gte(orders.verifiedAt, today))))[0].s,
-      queue: await tx.select({ id: orders.id, number: orders.orderNumber, name: orders.buyerName, total: orders.total }).from(orders)
+    const [steps, [stats], queue] = await Promise.all([
+      loadSetupProgress(tx, store, slug),
+      tx.select({
+        newToday: sql<number>`count(*) filter (where ${orders.createdAt} >= ${today})::int`,
+        toVerify: sql<number>`count(*) filter (where ${orders.status} = 'awaiting_verification')::int`,
+        salesToday: sql<number>`coalesce(sum(${orders.total} - ${orders.uniqueCode}) filter (where ${orders.status} in ('paid', 'processing', 'shipped', 'completed') and ${orders.verifiedAt} >= ${today}), 0)::int`,
+      }).from(orders).where(eq(orders.storeId, sid)),
+      tx.select({ id: orders.id, number: orders.orderNumber, name: orders.buyerName, total: orders.total }).from(orders)
         .where(and(eq(orders.storeId, sid), eq(orders.status, 'awaiting_verification'))).orderBy(asc(orders.updatedAt)).limit(3),
+    ]);
+    return {
+      steps,
+      newToday: stats?.newToday ?? 0,
+      toVerify: stats?.toVerify ?? 0,
+      salesToday: stats?.salesToday ?? 0,
+      queue,
     };
   });
 
@@ -53,7 +61,7 @@ export default async function Ringkasan({ params }: { params: Promise<{ slug: st
           {d.queue.map((q) => (
             <div key={q.id} className="card row">
               <div className="stack" style={{ gap: 2 }}><strong>{q.number}</strong><span className="muted small">{q.name} &middot; {formatRupiah(q.total)}</span></div>
-              <Link href={`/dashboard/${slug}/pesanan/${q.id}`} className="btn btn-sm">Periksa</Link>
+              <Link href={`/dashboard/${slug}/pesanan/${q.id}`} className="btn btn-sm">Periksa<LinkPending /></Link>
             </div>
           ))}
         </section>
@@ -72,8 +80,8 @@ export default async function Ringkasan({ params }: { params: Promise<{ slug: st
         </ul>
       </section>
 
-      <Link href={`/dashboard/${slug}/mulai`} className="btn btn-secondary btn-block">Buka panduan setup</Link>
-      <p className="muted small">Link toko: <Link href={`/s/${slug}`}>/s/{slug}</Link></p>
+      <Link href={`/dashboard/${slug}/mulai`} className="btn btn-secondary btn-block">Buka panduan setup<LinkPending /></Link>
+      <p className="muted small">Link toko: <Link href={`/s/${slug}`}>/s/{slug}<LinkPending /></Link></p>
     </main>
   );
 }

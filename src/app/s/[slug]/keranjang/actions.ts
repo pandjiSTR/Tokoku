@@ -40,7 +40,7 @@ export async function addToCart(slug: string, productId: string, formData: FormD
   if (p.stock === 0) redirect(`/s/${slug}/produk/${p.slug}?error=${enc('Stok habis.')}`);
   if (have + qty > p.stock) redirect(`/s/${slug}/produk/${p.slug}?error=${enc(`Stok hanya ${p.stock}${have ? `, ${have} sudah ada di keranjang` : ''}.`)}`);
   await writeCart(slug, addItem(items, p.id, qty));
-  redirect(`/s/${slug}/keranjang`);
+  redirect(`/s/${slug}/produk/${p.slug}?added=1`);
 }
 
 export async function setQty(slug: string, productId: string, formData: FormData) {

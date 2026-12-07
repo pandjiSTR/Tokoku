@@ -5,14 +5,24 @@ import { db, asUser } from '@/db';
 import { auditLogs, stores, storeMembers, storeSettings, users } from '@/db/schema';
 import { getUser } from '@/lib/session';
 import { isValidSlug } from '@/lib/slug';
+import { errState, formValues, zodFields, type ActionState } from '@/lib/action-state';
 
 const schema = z.object({ name: z.string().trim().min(2).max(80), slug: z.string().trim().toLowerCase() });
 
-export async function createStore(formData: FormData) {
+export async function createStore(prev: ActionState, formData: FormData): Promise<ActionState> {
+  const values = formValues(formData);
   const user = await getUser();
-  const parsed = schema.safeParse(Object.fromEntries(formData));
-  if (!parsed.success || !isValidSlug(parsed.data.slug)) {
-    redirect('/dashboard?error=Slug+3-30+karakter:+huruf+kecil,+angka,+tanda+hubung+(tidak+boleh+kata+yang+dicadangkan).');
+  const parsed = schema.safeParse(values);
+  if (!parsed.success) {
+    return errState(prev, 'Periksa nama dan alamat toko.', zodFields(parsed.error.issues, {
+      name: 'Nama toko 2-80 karakter.',
+      slug: 'Slug wajib diisi.',
+    }), values);
+  }
+  if (!isValidSlug(parsed.data.slug)) {
+    return errState(prev, 'Slug 3-30 karakter: huruf kecil, angka, tanda hubung (tidak boleh kata yang dicadangkan).', {
+      slug: 'Alamat toko tidak valid.',
+    }, values);
   }
   const { name, slug } = parsed.data;
 
@@ -32,6 +42,6 @@ export async function createStore(formData: FormData) {
   } catch {
     ok = false;
   }
-  if (!ok) redirect('/dashboard?error=Slug+sudah+dipakai+toko+lain.');
+  if (!ok) return errState(prev, 'Slug sudah dipakai toko lain.', { slug: 'Coba alamat toko lain.' }, values);
   redirect(`/dashboard/${slug}/mulai`);
 }

@@ -1,10 +1,14 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useActionState, useEffect, useRef, useState } from 'react';
 import { FONT_LABEL, FONTS, SECTION_LABEL, THEME_LABEL, THEMES, validateTheme, type FontId, type ThemeConfig, type ThemeId } from '@/lib/theme';
+import type { ActionState } from '@/lib/action-state';
+import { Alert } from '@/components/Alert';
+import { SubmitButton } from '@/components/SubmitButton';
 
 const b64url = (s: string) => btoa(unescape(encodeURIComponent(s))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 
-export function ThemeEditor({ slug, initial, action }: { slug: string; initial: ThemeConfig; action: (fd: FormData) => Promise<void> }) {
+export function ThemeEditor({ slug, initial, brandKey, action }: { slug: string; initial: ThemeConfig; brandKey?: string; action: (prev: ActionState, fd: FormData) => Promise<ActionState> }) {
+  const [state, formAction] = useActionState(action, null);
   const [theme, setTheme] = useState<ThemeId>(initial.theme);
   const [brand, setBrand] = useState(initial.brand);
   const [accent, setAccent] = useState(initial.accent);
@@ -14,11 +18,21 @@ export function ThemeEditor({ slug, initial, action }: { slug: string; initial: 
   const json = JSON.stringify(config);
 
   // Pratinjau langsung: iframe memuat storefront asli dengan konfigurasi yang belum disimpan (?pv=).
-  const [src, setSrc] = useState(`/s/${slug}?pv=${b64url(json)}`);
+  const [src, setSrc] = useState(`/s/${slug}?pv=${b64url(json)}&demo=1`);
+  const [previewLoading, setPreviewLoading] = useState(true);
+  const iframeRef = useRef<HTMLIFrameElement>(null);
+  const prevBrandKey = useRef(brandKey);
   useEffect(() => {
-    const t = setTimeout(() => setSrc(`/s/${slug}?pv=${b64url(json)}`), 500);
+    const t = setTimeout(() => setSrc(`/s/${slug}?pv=${b64url(json)}&demo=1`), 500);
     return () => clearTimeout(t);
   }, [json, slug]);
+  useEffect(() => { setPreviewLoading(true); }, [src]);
+  useEffect(() => {
+    if (prevBrandKey.current === brandKey) return;
+    prevBrandKey.current = brandKey;
+    setPreviewLoading(true);
+    iframeRef.current?.contentWindow?.location.reload();
+  }, [brandKey]);
 
   const move = (i: number, d: -1 | 1) => setSections((s) => {
     const j = i + d;
@@ -31,7 +45,7 @@ export function ThemeEditor({ slug, initial, action }: { slug: string; initial: 
 
   return (
     <div className="theme-grid">
-      <form action={action} className="card stack">
+      <form action={formAction} className="card stack">
         <h2>Tema</h2>
         <input type="hidden" name="config" value={json} />
         <fieldset className="stack" style={{ border: 0, padding: 0, margin: 0 }}>
@@ -79,13 +93,14 @@ export function ThemeEditor({ slug, initial, action }: { slug: string; initial: 
           ))}
         </ul>
         {problem && <p className="error small" role="alert">{problem}</p>}
-        <button type="submit" className="btn btn-block" disabled={!!problem}>Publikasikan perubahan</button>
+        {state && <Alert kind={state.kind}>{state.text}</Alert>}
+        <SubmitButton className="btn btn-block" disabled={!!problem} pendingText="Menyimpan...">Publikasikan perubahan</SubmitButton>
         <p className="hint">Pratinjau di samping langsung berubah. Perubahan baru tampil ke pembeli setelah dipublikasikan.</p>
       </form>
 
-      <section className="stack" aria-label="Pratinjau toko">
-        <h2>Pratinjau</h2>
-        <iframe title="Pratinjau toko" src={src} className="preview-frame" />
+      <section className="stack" aria-label="Pratinjau toko" aria-busy={previewLoading}>
+        <h2>Pratinjau {previewLoading && <span className="badge">Memuat pratinjau...</span>}</h2>
+        <iframe ref={iframeRef} title="Pratinjau toko" src={src} className="preview-frame" onLoad={() => setPreviewLoading(false)} />
       </section>
     </div>
   );

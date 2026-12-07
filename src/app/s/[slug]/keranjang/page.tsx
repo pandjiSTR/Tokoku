@@ -5,6 +5,7 @@ import { loadCart } from '@/lib/cart-lines';
 import { formatRupiah } from '@/lib/format';
 import { Alert } from '@/components/Alert';
 import { ProductImage } from '@/components/ProductImage';
+import { SubmitButton } from '@/components/SubmitButton';
 import { removeItem, setQty } from './actions';
 
 export const metadata: Metadata = { title: 'Keranjang' };
@@ -44,19 +45,25 @@ export default async function KeranjangPage({ params, searchParams }: {
               <Link href={`/s/${slug}/produk/${p.slug}`} className="ellipsis-block" style={{ color: 'var(--ink)', textDecoration: 'none', fontWeight: 600 }}>{p.name}</Link>
               <strong>{formatRupiah(p.price)}</strong>
               {note && <span className="error small">{note}</span>}
-              <form action={setQty.bind(null, slug, p.id)} className="qty-form">
-                <label htmlFor={`q-${p.id}`} className="sr-only">Jumlah {p.name}</label>
-                <input id={`q-${p.id}`} name="qty" type="number" min={0} max={99} defaultValue={qty} inputMode="numeric" />
-                <button type="submit" className="btn btn-secondary btn-sm">Ubah</button>
-              </form>
+              <div className="qty-form" role="group" aria-label={`Jumlah ${p.name}`}>
+                <form action={setQty.bind(null, slug, p.id)}>
+                  <input type="hidden" name="qty" value={Math.max(0, qty - 1)} />
+                  <SubmitButton className="btn btn-secondary btn-sm" pendingText="..." aria-label={`Kurangi ${p.name}`}>-</SubmitButton>
+                </form>
+                <span aria-live="polite">{qty}</span>
+                <form action={setQty.bind(null, slug, p.id)}>
+                  <input type="hidden" name="qty" value={Math.min(99, qty + 1)} />
+                  <SubmitButton className="btn btn-secondary btn-sm" pendingText="..." aria-label={`Tambah ${p.name}`}>+</SubmitButton>
+                </form>
+              </div>
             </div>
-            <form action={removeItem.bind(null, slug, p.id)}><button type="submit" className="btn btn-ghost btn-sm" aria-label={`Hapus ${p.name}`}>Hapus</button></form>
+            <form action={removeItem.bind(null, slug, p.id)}><SubmitButton className="btn btn-ghost btn-sm" pendingText="Menghapus..." aria-label={`Hapus ${p.name}`}>Hapus</SubmitButton></form>
           </div>
         ))}
         {cart.missing.map((id) => (
           <div key={id} className="card row">
             <span className="muted">Produk tidak lagi tersedia</span>
-            <form action={removeItem.bind(null, slug, id)}><button type="submit" className="btn btn-ghost btn-sm">Hapus</button></form>
+            <form action={removeItem.bind(null, slug, id)}><SubmitButton className="btn btn-ghost btn-sm" pendingText="Menghapus...">Hapus</SubmitButton></form>
           </div>
         ))}
       </section>

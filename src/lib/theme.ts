@@ -58,9 +58,20 @@ export function contrastRatio(a: string, b: string): number {
   const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
   return (hi + 0.05) / (lo + 0.05);
 }
-/** Warna teks (putih atau gelap) yang paling terbaca di atas warna latar. */
-export function readableOn(bg: string): '#ffffff' | '#1f1b16' {
-  return contrastRatio(bg, '#ffffff') >= contrastRatio(bg, '#1f1b16') ? '#ffffff' : '#1f1b16';
+export const MIN_TEXT_CONTRAST = 4.5;
+
+/**
+ * Warna teks yang paling terbaca di atas warna latar. Opsi gelap utama memakai `--ink`
+ * supaya tampil lebih lembut; jika hasil terbaik masih di bawah 4,5:1 (warna abu menengah),
+ * jatuh ke hitam murni agar teks tetap memenuhi WCAG AA.
+ */
+export function readableOn(bg: string): '#ffffff' | '#1f1b16' | '#000000' {
+  const light = contrastRatio(bg, '#ffffff');
+  const dark = contrastRatio(bg, '#1f1b16');
+  const useLight = light >= dark;
+  const best = useLight ? light : dark;
+  if (best >= MIN_TEXT_CONTRAST) return useLight ? '#ffffff' : '#1f1b16';
+  return '#000000';
 }
 export function mix(hex: string, withHex: string, ratio: number): string {
   const a = rgb(hex); const b = rgb(withHex);
@@ -84,6 +95,10 @@ export const MIN_BRAND_CONTRAST = 3;
 export function validateTheme(cfg: Pick<ThemeConfig, 'brand' | 'accent'>): string | null {
   if (contrastRatio(cfg.brand, '#ffffff') < MIN_BRAND_CONTRAST) return 'Warna utama terlalu terang dan kurang kontras dengan latar putih. Pilih warna yang lebih gelap.';
   if (contrastRatio(cfg.brand, cfg.accent) < MIN_BRAND_CONTRAST) return 'Warna aksen terlalu mirip dengan warna utama. Pilih aksen yang lebih kontras.';
+  // Ring fokus memakai brand-ink (ensureInk) dan tetap harus terbaca di atas latar krim.
+  if (contrastRatio(ensureInk(cfg.brand), '#FBF8F3') < MIN_BRAND_CONTRAST) return 'Warna utama kurang kontras untuk ring fokus. Pilih warna yang lebih gelap.';
+  // Teks di atas aksen (badge, tombol aksen) dijamin oleh readableOn; jaga invariant ini di sini.
+  if (contrastRatio(readableOn(cfg.accent), cfg.accent) < MIN_TEXT_CONTRAST) return 'Warna aksen tidak memungkinkan teks terbaca. Pilih aksen yang lebih terang atau lebih gelap.';
   return null;
 }
 
@@ -91,7 +106,9 @@ export function validateTheme(cfg: Pick<ThemeConfig, 'brand' | 'accent'>): strin
 export function themeVars(cfg: ThemeConfig): Record<string, string> {
   return {
     '--brand': cfg.brand, '--brand-hover': mix(cfg.brand, '#000000', 0.15), '--brand-soft': mix(cfg.brand, '#ffffff', 0.85),
-    '--brand-contrast': readableOn(cfg.brand), '--brand-ink': ensureInk(cfg.brand), '--accent': cfg.accent, '--accent-ink': readableOn(cfg.accent),
+    '--brand-contrast': readableOn(cfg.brand), '--brand-ink': ensureInk(cfg.brand),
+    '--accent': cfg.accent, '--accent-ink': readableOn(cfg.accent),
+    '--focus': ensureInk(cfg.brand), '--wa': cfg.brand, '--wa-contrast': readableOn(cfg.brand),
     '--font': FONT_STACK[cfg.font],
   };
 }

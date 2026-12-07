@@ -31,6 +31,9 @@ module.exports = {
   experimental: {
     // Unggah foto produk lewat Server Action (maks 3 foto x 5 MB).
     serverActions: { bodySizeLimit: '16mb' },
+    // Cache router client 30 detik agar perpindahan tab/halaman terasa instan;
+    // Server Action dengan revalidatePath/redirect tetap menyegarkan otomatis.
+    staleTimes: { dynamic: 30 },
   },
   // Pastikan binari native sharp ikut terbawa ke image standalone.
   outputFileTracingIncludes: {
