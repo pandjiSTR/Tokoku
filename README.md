@@ -112,6 +112,8 @@ Uji mutasi dilakukan secara manual: pengaman terpenting (RLS dan trigger status 
 
 Setiap push ke branch `main` memicu trigger `deploy-main` dengan lima langkah: `check`, `build`, `push`, `migrate`, dan `deploy`. Alamat dan kunci publik Supabase diberikan sebagai substitution trigger dan masuk ke image sebagai build argument, sedangkan rahasia tidak pernah masuk ke image.
 
+> Demo CI/CD: push ini sengaja dibuat untuk mengamati kelima langkah trigger `deploy-main`.
+
 Rahasia di Secret Manager: `database-url`, `app-env`, dan `backup-database-url`.
 
 Penyiapan VM dilakukan oleh `setup.sh`, yang memasang Docker, Caddy, swap 2 GB, pemeriksa versi baru, dan timer systemd untuk kedaluwarsa pesanan serta pencadangan. Dengan opsi `--https`, skrip menurunkan alamat sslip.io dari IP VM:
