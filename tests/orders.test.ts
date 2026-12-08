@@ -23,6 +23,10 @@ let db: ReturnType<typeof drizzle<typeof schema>>;
 let addr: NonNullable<CreateOrderInput['address']>;
 let seq = 0;
 
+// Toko dan pembeli berada di titik yang sama agar tarif jatuh ke jenjang 0-3 km.
+const LAT = -6.9;
+const LNG = 107.6;
+
 const stockOf = async (id: string) => (await pg.query<{ stock: number }>(`select stock from products where id='${id}'`)).rows[0].stock;
 const countOrders = async () => (await pg.query<{ n: number }>('select count(*)::int n from orders')).rows[0].n;
 
@@ -30,6 +34,7 @@ function input(over: Partial<CreateOrderInput> = {}): CreateOrderInput {
   return {
     storeId: SA, items: [{ productId: P1, qty: 1 }],
     buyer: { name: 'Rina', whatsapp: '6281234567890', email: null }, address: addr,
+    shipping: { method: 'local', lat: LAT, lng: LNG },
     paymentMethodId: PM_A, tokenHash: hashToken(`token-${++seq}`), ...over,
   };
 }
@@ -39,8 +44,7 @@ const place = (i: CreateOrderInput) =>
 beforeAll(async () => {
   pg = await createTestDb();
   db = drizzle(pg, { schema });
-  const d = (await pg.query<{ code: string }>(`select code from regions where parent_code = '32.73' order by code limit 1`)).rows[0].code;
-  addr = { provinceCode: '32', cityCode: '32.73', districtCode: d, text: 'Jl. Contoh No. 1' };
+  addr = { text: 'Jl. Contoh No. 1' };
   await pg.exec(`
     insert into users (id,email,name) values ('${A}','a@t','A'),('${B}','b@t','B');
     insert into stores (id,slug,name) values ('${SA}','toko-a','Toko A'),('${SB}','toko-b','Toko B');
@@ -54,21 +58,26 @@ beforeAll(async () => {
       ('${PM_A}','${SA}','bank','BCA','0000111122','Toko A',true),
       ('${PM_OFF}','${SA}','bank','BNI','999','Toko A',false),
       ('${PM_B}','${SB}','bank','BRI','555','Toko B',true);
-    insert into shipping_default (store_id, price, active) values ('${SA}', 20000, true), ('${SB}', 5000, true);
-    insert into shipping_rates (store_id, city_code, price, active) values ('${SA}', '32.73', 18000, true);
+    insert into store_locations (store_id, lat, lng) values ('${SA}', ${LAT}, ${LNG}), ('${SB}', ${LAT}, ${LNG});
+    insert into shipping_local_options (store_id, enabled, max_radius_km, correction) values ('${SA}', true, 10, 1.3), ('${SB}', true, 10, 1.3);
+    insert into shipping_local_tiers (store_id, up_to_km, price) values
+      ('${SA}', 3, 8000), ('${SA}', 6, 12000), ('${SA}', 10, 18000),
+      ('${SB}', 3, 8000), ('${SB}', 6, 12000), ('${SB}', 10, 18000);
+    insert into pickup_settings (store_id, enabled, instructions) values ('${SA}', true, 'Ambil di toko'), ('${SB}', true, 'Ambil di toko');
   `);
 });
 
 describe('createOrder: harga, stok, dan kode unik', () => {
   it('menghitung total dari database dan mengurangi stok', async () => {
     const r = await place(input({ items: [{ productId: P1, qty: 2 }], pickCode: () => 287 }));
-    expect(r).toMatchObject({ subtotal: 170000, shippingFee: 18000, uniqueCode: 287, total: 188287, orderNumber: 'TK-1001' });
+    expect(r).toMatchObject({ subtotal: 170000, shippingFee: 8000, uniqueCode: 287, total: 178287, orderNumber: 'TK-1001' });
     expect(await stockOf(P1)).toBe(3);
     const items = (await pg.query<{ name: string; price: number; qty: number }>(`select name, price, qty from order_items where order_id = '${r.orderId}'`)).rows;
     expect(items).toEqual([{ name: 'Arabika', price: 85000, qty: 2 }]);
-    const o = (await pg.query<{ payment_snapshot: { bankName: string }; province_name: string }>(`select payment_snapshot, province_name from orders where id='${r.orderId}'`)).rows[0];
+    const o = (await pg.query<{ payment_snapshot: { bankName: string }; buyer_lat: number; shipping_snapshot: { distanceKm: number } }>(`select payment_snapshot, buyer_lat, shipping_snapshot from orders where id='${r.orderId}'`)).rows[0];
     expect(o.payment_snapshot.bankName).toBe('BCA');
-    expect(o.province_name).toBe('Jawa Barat');
+    expect(o.buyer_lat).toBeCloseTo(LAT);
+    expect(o.shipping_snapshot.distanceKm).toBeGreaterThanOrEqual(0);
   });
 
   it('mengubah harga produk setelahnya tidak mengubah pesanan lama (snapshot)', async () => {
@@ -103,19 +112,23 @@ describe('createOrder: harga, stok, dan kode unik', () => {
     await expect(place(input({ paymentMethodId: PM_B }))).rejects.toMatchObject({ code: 'payment' });
   });
 
-  it('menolak alamat yang tidak berjenjang', async () => {
-    await expect(place(input({ address: { ...addr, provinceCode: '33' } }))).rejects.toMatchObject({ code: 'region' });
-    await expect(place(input({ address: { ...addr, districtCode: '11.01.01' } }))).rejects.toMatchObject({ code: 'region' });
+  it('menolak alamat kurir toko yang terlalu pendek', async () => {
+    await expect(place(input({ address: { text: 'Jl. A' } }))).rejects.toMatchObject({ code: 'region' });
   });
 
-  it('memakai tarif default untuk kota tanpa tarif khusus, dan menolak jika tidak ada tarif', async () => {
-    const cityB = (await pg.query<{ code: string }>(`select code from regions where parent_code = '32' and code <> '32.73' order by code limit 1`)).rows[0].code;
-    const distB = (await pg.query<{ code: string }>(`select code from regions where parent_code = '${cityB}' order by code limit 1`)).rows[0].code;
-    const other = { provinceCode: '32', cityCode: cityB, districtCode: distB, text: 'Jl. Lain' };
-    expect((await place(input({ address: other, pickCode: () => 111 }))).shippingFee).toBe(20000);
-    await pg.exec(`update shipping_default set active = false where store_id = '${SA}'`);
-    await expect(place(input({ address: other }))).rejects.toMatchObject({ code: 'shipping' });
-    await pg.exec(`update shipping_default set active = true where store_id = '${SA}'`);
+  it('menolak titik di luar radius dan kurir toko yang dinonaktifkan', async () => {
+    await expect(place(input({ shipping: { method: 'local', lat: -7.5, lng: 110.5 } }))).rejects.toMatchObject({ code: 'shipping' });
+    await pg.exec(`update shipping_local_options set enabled = false where store_id = '${SA}'`);
+    await expect(place(input())).rejects.toMatchObject({ code: 'shipping' });
+    await pg.exec(`update shipping_local_options set enabled = true where store_id = '${SA}'`);
+  });
+
+  it('memakai tarif jarak dan menolak pickup jika tidak aktif', async () => {
+    const far = await place(input({ shipping: { method: 'local', lat: -6.93, lng: 107.63 }, pickCode: () => 111 }));
+    expect(far.shippingFee).toBe(18000);
+    await pg.exec(`update pickup_settings set enabled = false where store_id = '${SA}'`);
+    await expect(place(input({ shipping: { method: 'pickup' }, address: null }))).rejects.toMatchObject({ code: 'shipping' });
+    await pg.exec(`update pickup_settings set enabled = true where store_id = '${SA}'`);
   });
 
   it('kode unik bertabrakan: otomatis mencoba kode lain agar nominal aktif tetap unik', async () => {
@@ -170,8 +183,8 @@ describe('akses pesanan lewat token (RLS)', () => {
 
   it('pembeli tidak dapat membuat pesanan berstatus dibayar', async () => {
     await expect(asBuyer(pg, hashToken('x'), (tx) => tx.query(
-      `insert into orders (store_id, order_number, token_hash, status, buyer_name, buyer_whatsapp, province_code, city_code, district_code, province_name, city_name, district_name, address, subtotal, shipping_fee, unique_code, total, shipping_snapshot, payment_snapshot)
-       values ('${SA}','TK-X', '${hashToken('x')}', 'paid', 'a','b','32','32.73','${addr.districtCode}','p','c','d','e',0,0,1,1,'{}','{}')`))).rejects.toThrow();
+      `insert into orders (store_id, order_number, token_hash, status, buyer_name, buyer_whatsapp, shipping_method, subtotal, shipping_fee, unique_code, total, shipping_snapshot, payment_snapshot)
+       values ('${SA}','TK-X', '${hashToken('x')}', 'paid', 'a','b','pickup',0,0,1,1,'{}','{}')`))).rejects.toThrow();
   });
 
   it('bukti bayar: hanya dengan token yang benar, dan pesanan menjadi menunggu verifikasi', async () => {

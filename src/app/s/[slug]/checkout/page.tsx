@@ -1,8 +1,8 @@
 import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 import { asc, eq, sql } from 'drizzle-orm';
-import { asAnon, asBuyer } from '@/db';
-import { paymentMethods, pickupSettings, regions, shippingLocalOptions } from '@/db/schema';
+import { asBuyer } from '@/db';
+import { paymentMethods, pickupSettings, shippingLocalOptions } from '@/db/schema';
 import { rowsOf } from '@/lib/pg';
 import { getStorefront } from '@/lib/tenant';
 import { loadCart } from '@/lib/cart-lines';
@@ -19,14 +19,19 @@ export default async function CheckoutPage({ params }: {
   const cart = await loadCart(store.id, slug);
   if (!cart.valid) redirect(`/s/${slug}/keranjang`);
 
-  const [provinces, methods, ship] = await Promise.all([
-    asAnon((tx) => tx.select({ code: regions.code, name: regions.name }).from(regions).where(eq(regions.level, 'province')).orderBy(asc(regions.name))),
+  const [methods, ship] = await Promise.all([
     asBuyer(null, (tx) => tx.select().from(paymentMethods).where(eq(paymentMethods.storeId, store.id)).orderBy(asc(paymentMethods.createdAt))),
     asBuyer(null, async (tx) => {
       const [local] = await tx.select().from(shippingLocalOptions).where(eq(shippingLocalOptions.storeId, store.id)).limit(1);
       const hasLoc = rowsOf<{ lat: number }>(await tx.execute(sql`select lat from app_store_location(${store.id}::uuid)`)).length > 0;
       const [pickup] = await tx.select().from(pickupSettings).where(eq(pickupSettings.storeId, store.id)).limit(1);
-      return { local: !!local?.enabled && hasLoc, maxRadiusKm: Number(local?.maxRadiusKm ?? 10), pickup: !!pickup?.enabled, pickupInstructions: pickup?.instructions ?? null };
+      return {
+        local: !!local?.enabled && hasLoc,
+        maxRadiusKm: Number(local?.maxRadiusKm ?? 10),
+        pickup: !!pickup?.enabled,
+        pickupInstructions: pickup?.instructions ?? null,
+        storeAddress: store.address,
+      };
     }),
   ]);
   const waHref = store.whatsapp ? `https://wa.me/${store.whatsapp}?text=${encodeURIComponent(`Halo ${store.name}, saya mau tanya pengiriman.`)}` : null;
@@ -44,10 +49,9 @@ export default async function CheckoutPage({ params }: {
         <CheckoutForm
           slug={slug}
           action={placeOrder.bind(null, slug)}
-          provinces={provinces}
           subtotal={cart.subtotal}
           waHref={waHref}
-          shipping={{ courier: true, ...ship }}
+          shipping={ship}
           methods={methods.map((m) => ({
             id: m.id,
             label: m.type === 'qris' ? 'QRIS' : `Transfer ${m.bankName}`,

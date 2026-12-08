@@ -82,14 +82,12 @@ export async function seedDemoStore(tx: PgTx, ownerId: string, storeId: string, 
   ]);
 
   // ---- Pesanan contoh ----
-  const [district] = await tx.select({ code: regions.code, name: regions.name }).from(regions).where(eq(regions.parentCode, '32.73')).limit(1);
-  const bandung = { provinceCode: '32', cityCode: '32.73', districtCode: district.code, provinceName: 'Jawa Barat', cityName: 'Kota Bandung', districtName: district.name };
   const bank = methods[0];
   const snap = { type: 'bank', bankName: 'BCA', accountNumber: '0000000000', accountName: 'Toko Demo (DUMMY)', qrisPath: null };
   let pendingToken = '';
 
   async function addOrder(o: {
-    status: Status; items: [ReturnType<typeof P>, number][]; method: 'courier' | 'local' | 'pickup'; fee: number; code: number;
+    status: Status; items: [ReturnType<typeof P>, number][]; method: 'local' | 'pickup'; fee: number; code: number;
     buyer: string; reason?: string; proof?: boolean; consumesStock: boolean; expired?: boolean;
   }) {
     const num = rowsOf<{ n: string }>(await tx.execute(sql`select app_next_order_number(${storeId}::uuid) as n`))[0].n;
@@ -98,7 +96,7 @@ export async function seedDemoStore(tx: PgTx, ownerId: string, storeId: string, 
     if (o.status === 'pending_payment') pendingToken = t;
     const [row] = await tx.insert(orders).values({
       storeId, orderNumber: num, tokenHash: hash(t), status: o.status, buyerName: o.buyer, buyerWhatsapp: '6281200000000',
-      shippingMethod: o.method, ...(o.method === 'courier' ? bandung : {}),
+      shippingMethod: o.method,
       address: o.method === 'pickup' ? null : 'Jl. Pembeli Dummy No. 9',
       ...(o.method === 'local' ? { buyerLat: -6.93, buyerLng: 107.61, distanceKm: '1.80' } : {}),
       subtotal, shippingFee: o.fee, uniqueCode: o.code, total: subtotal + o.fee + o.code,
@@ -112,12 +110,12 @@ export async function seedDemoStore(tx: PgTx, ownerId: string, storeId: string, 
     if (o.consumesStock) for (const [p, q] of o.items) await tx.update(products).set({ stock: sql`${products.stock} - ${q}` }).where(eq(products.id, p.id));
   }
 
-  await addOrder({ status: 'pending_payment', items: [[P('Arabika'), 2]], method: 'courier', fee: 18000, code: 123, buyer: 'Rina (demo)', consumesStock: true });
+  await addOrder({ status: 'pending_payment', items: [[P('Arabika'), 2]], method: 'local', fee: 8000, code: 123, buyer: 'Rina (demo)', consumesStock: true });
   await addOrder({ status: 'awaiting_verification', items: [[P('Dripper'), 1]], method: 'local', fee: 8000, code: 234, buyer: 'Dimas (demo)', proof: true, consumesStock: true });
-  await addOrder({ status: 'paid', items: [[P('Robusta'), 1], [P('Tumbler'), 1]], method: 'courier', fee: 18000, code: 345, buyer: 'Sari (demo)', consumesStock: true });
+  await addOrder({ status: 'paid', items: [[P('Robusta'), 1], [P('Tumbler'), 1]], method: 'local', fee: 8000, code: 345, buyer: 'Sari (demo)', consumesStock: true });
   await addOrder({ status: 'completed', items: [[P('Arabika'), 3]], method: 'pickup', fee: 0, code: 456, buyer: 'Budi (demo)', consumesStock: true });
-  await addOrder({ status: 'rejected', items: [[P('Dripper'), 1]], method: 'courier', fee: 18000, code: 567, buyer: 'Toni (demo)', reason: 'Mutasi tidak ditemukan', consumesStock: false });
-  await addOrder({ status: 'expired', items: [[P('Blend'), 1]], method: 'courier', fee: 18000, code: 678, buyer: 'Wati (demo)', consumesStock: false, expired: true });
+  await addOrder({ status: 'rejected', items: [[P('Dripper'), 1]], method: 'local', fee: 8000, code: 567, buyer: 'Toni (demo)', reason: 'Mutasi tidak ditemukan', consumesStock: false });
+  await addOrder({ status: 'expired', items: [[P('Blend'), 1]], method: 'pickup', fee: 0, code: 678, buyer: 'Wati (demo)', consumesStock: false, expired: true });
 
   return { storeId, slug: DEMO_SLUG, pendingToken };
 }

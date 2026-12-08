@@ -95,23 +95,8 @@ describe('parseProductForm', () => {
   });
 });
 
-import { resolveShippingRate, type RateData } from '@/lib/shipping';
 import { addItem, parseCart } from '@/lib/cart';
 import { hashToken, newOrderToken, TOKEN_RE } from '@/lib/orders';
-
-describe('resolveShippingRate: urutan pencocokan tarif', () => {
-  const d: RateData = {
-    rates: [{ cityCode: '32.73', price: 18000, active: true }, { cityCode: '32.04', price: 99000, active: false }],
-    groups: [{ id: 'g1', name: 'Jawa Barat', price: 25000 }],
-    areas: [{ groupId: 'g1', cityCode: '32.01' }, { groupId: 'g1', cityCode: '32.73' }, { groupId: 'g1', cityCode: '32.04' }],
-    def: { price: 40000, active: true },
-  };
-  it('tarif kota mengalahkan grup dan default', () => expect(resolveShippingRate('32.73', d)).toMatchObject({ price: 18000, source: 'city' }));
-  it('tarif grup mengalahkan default', () => expect(resolveShippingRate('32.01', d)).toMatchObject({ price: 25000, source: 'group' }));
-  it('default dipakai jika tidak ada tarif khusus', () => expect(resolveShippingRate('11.01', d)).toMatchObject({ price: 40000, source: 'default' }));
-  it('kota yang dinonaktifkan tidak dilayani (tidak jatuh ke grup/default)', () => expect(resolveShippingRate('32.04', d)).toBeNull());
-  it('tanpa default aktif, kota lain tidak dilayani', () => expect(resolveShippingRate('11.01', { ...d, def: { price: 1, active: false } })).toBeNull());
-});
 
 describe('keranjang', () => {
   const id = 'd0000000-0000-0000-0000-0000000000a1';

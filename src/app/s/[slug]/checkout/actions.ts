@@ -18,10 +18,7 @@ const schema = z.object({
   whatsapp: z.string().trim().max(30),
   email: z.string().trim().max(120).default(''),
   paymentMethodId: z.string().uuid(),
-  shippingMethod: z.enum(['courier', 'local', 'pickup']).default('courier'),
-  provinceCode: z.string().regex(/^\d{2}$/).optional(),
-  cityCode: z.string().regex(/^\d{2}\.\d{2}$/).optional(),
-  districtCode: z.string().regex(/^\d{2}\.\d{2}\.\d{2}$/).optional(),
+  shippingMethod: z.enum(['local', 'pickup']).default('local'),
   address: z.string().trim().max(300).default(''),
   lat: z.coerce.number().optional(),
   lng: z.coerce.number().optional(),
@@ -33,9 +30,6 @@ const FIELD_LABEL: Record<string, string> = {
   email: 'Format email tidak valid.',
   paymentMethodId: 'Pilih metode pembayaran.',
   shippingMethod: 'Pilih metode pengiriman.',
-  provinceCode: 'Pilih provinsi.',
-  cityCode: 'Pilih kota/kabupaten.',
-  districtCode: 'Pilih kecamatan.',
   address: 'Alamat minimal 8 karakter.',
 };
 
@@ -50,7 +44,7 @@ export async function placeOrder(slug: string, prev: ActionState, formData: Form
   const v = parsed.data;
   const whatsapp = normalizeWhatsapp(v.whatsapp);
   if (!whatsapp) return errState(prev, 'Nomor WhatsApp tidak valid.', { whatsapp: FIELD_LABEL.whatsapp }, values);
-  if (v.shippingMethod === 'courier' && (!v.provinceCode || !v.cityCode || !v.districtCode || v.address.length < 8)) {
+  if (v.shippingMethod === 'local' && v.address.length < 8) {
     return errState(prev, 'Lengkapi alamat pengiriman.', { address: FIELD_LABEL.address }, values);
   }
   if (v.email && !z.string().email().safeParse(v.email).success) return errState(prev, 'Format email tidak valid.', { email: FIELD_LABEL.email }, values);
@@ -65,7 +59,7 @@ export async function placeOrder(slug: string, prev: ActionState, formData: Form
     result = await asBuyer(hash, (tx) => createOrder(tx, {
       storeId: store.id, items, tokenHash: hash, paymentMethodId: v.paymentMethodId,
       buyer: { name: v.name, whatsapp, email: v.email || null },
-      address: v.shippingMethod === 'pickup' ? null : { provinceCode: v.provinceCode, cityCode: v.cityCode, districtCode: v.districtCode, text: v.address },
+      address: v.shippingMethod === 'pickup' ? null : { text: v.address },
       shipping: { method: v.shippingMethod, lat: v.lat, lng: v.lng },
     }));
   } catch (e) {
