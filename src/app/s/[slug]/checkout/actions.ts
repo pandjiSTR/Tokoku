@@ -4,6 +4,7 @@ import { redirect } from 'next/navigation';
 import { z } from 'zod';
 import { asBuyer } from '@/db';
 import { cartCookieName, parseCart } from '@/lib/cart';
+import { addOrderToken, orderHistoryCookieName, ORDER_HISTORY_MAX_AGE, parseOrderHistory } from '@/lib/order-history';
 import { createOrder, newOrderToken, OrderError } from '@/lib/orders';
 import { getStorefront } from '@/lib/tenant';
 import { normalizeWhatsapp } from '@/lib/validation';
@@ -74,6 +75,10 @@ export async function placeOrder(slug: string, prev: ActionState, formData: Form
   if (failure || !result) return errState(prev, failure ?? 'Pesanan gagal dibuat. Coba lagi.', undefined, values);
 
   jar.set(cartCookieName(slug), '', { path: `/s/${slug}`, maxAge: 0 });
+  // Riwayat hanya di perangkat ini: token mentah tidak pernah masuk database maupun URL cookie.
+  jar.set(orderHistoryCookieName(slug), JSON.stringify(addOrderToken(parseOrderHistory(jar.get(orderHistoryCookieName(slug))?.value), token)), {
+    httpOnly: true, sameSite: 'lax', path: `/s/${slug}`, maxAge: ORDER_HISTORY_MAX_AGE,
+  });
 
   const base = appUrl();
   const o = { orderNumber: result.orderNumber, total: result.total, buyerName: v.name };

@@ -1,4 +1,4 @@
-import { createHash, randomBytes, randomInt } from 'node:crypto';
+import { randomInt } from 'node:crypto';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { orderItems, orders, paymentMethods, pickupSettings, products, regions, shippingDefault, shippingGroupAreas, shippingGroups, shippingRates } from '@/db/schema';
 import { quoteLocal } from '@/lib/local-delivery';
@@ -7,12 +7,7 @@ import { resolveShippingRate } from '@/lib/shipping';
 
 export type { PgTx } from '@/lib/pg';
 
-export const TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
-export const hashToken = (t: string) => createHash('sha256').update(t).digest('hex');
-export function newOrderToken() {
-  const token = randomBytes(32).toString('base64url');
-  return { token, hash: hashToken(token) };
-}
+export { TOKEN_RE, hashToken, newOrderToken } from './order-token';
 
 export type OrderErrorCode = 'empty' | 'unavailable' | 'out_of_stock' | 'region' | 'shipping' | 'payment' | 'busy';
 export class OrderError extends Error {

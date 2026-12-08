@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { and, asc, eq, sql } from 'drizzle-orm';
+import { and, asc, eq, gte, sql } from 'drizzle-orm';
 import { asUser } from '@/db';
 import { orders } from '@/db/schema';
 import { loadSetupProgress } from '@/lib/setup-progress';
@@ -21,9 +21,9 @@ export default async function Ringkasan({ params }: { params: Promise<{ slug: st
     const [steps, [stats], queue] = await Promise.all([
       loadSetupProgress(tx, store, slug),
       tx.select({
-        newToday: sql<number>`count(*) filter (where ${orders.createdAt} >= ${today})::int`,
+        newToday: sql<number>`count(*) filter (where ${gte(orders.createdAt, today)})::int`,
         toVerify: sql<number>`count(*) filter (where ${orders.status} = 'awaiting_verification')::int`,
-        salesToday: sql<number>`coalesce(sum(${orders.total} - ${orders.uniqueCode}) filter (where ${orders.status} in ('paid', 'processing', 'shipped', 'completed') and ${orders.verifiedAt} >= ${today}), 0)::int`,
+        salesToday: sql<number>`coalesce(sum(${orders.total} - ${orders.uniqueCode}) filter (where ${orders.status} in ('paid', 'processing', 'shipped', 'completed') and ${gte(orders.verifiedAt, today)}), 0)::int`,
       }).from(orders).where(eq(orders.storeId, sid)),
       tx.select({ id: orders.id, number: orders.orderNumber, name: orders.buyerName, total: orders.total }).from(orders)
         .where(and(eq(orders.storeId, sid), eq(orders.status, 'awaiting_verification'))).orderBy(asc(orders.updatedAt)).limit(3),

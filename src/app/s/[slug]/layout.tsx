@@ -12,6 +12,7 @@ import { themeVars } from '@/lib/theme';
 import { StoreSearch } from '@/components/StoreSearch';
 import { StoreWaFab } from '@/components/StoreWaFab';
 import { PreviewCartLink } from '@/components/PreviewCartLink';
+import { PreviewOrderLink } from '@/components/PreviewOrderLink';
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const store = await getStorefront((await params).slug);
@@ -44,6 +45,7 @@ export default async function StorefrontLayout({ children, params }: { children:
           </Link>
           <span className="spacer" />
           <span className="badge badge-demo">DEMO</span>
+          <Suspense fallback={null}><PreviewOrderLink slug={slug} /></Suspense>
           <Suspense fallback={null}><PreviewCartLink slug={slug} count={count} /></Suspense>
         </div>
         <Suspense fallback={null}><StoreSearch slug={slug} /></Suspense>

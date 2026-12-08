@@ -91,7 +91,7 @@ export default async function ProductDetail({ params, searchParams }: Props) {
             <form action={addToCart.bind(null, slug, product.id)} className="qty-form">
               <label htmlFor="qty" className="sr-only">Jumlah</label>
               <input id="qty" name="qty" type="number" min={1} max={Math.min(99, product.stock)} defaultValue={1} inputMode="numeric" />
-              <SubmitButton className="grow" pendingText="Menambah...">Tambah ke keranjang</SubmitButton>
+              <SubmitButton className="btn grow" pendingText="Menambah...">Tambah ke keranjang</SubmitButton>
             </form>
           ) : (
             <span className="btn btn-block disabled-btn" aria-disabled="true">Stok habis</span>
